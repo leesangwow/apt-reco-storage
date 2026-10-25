@@ -131,6 +131,14 @@ function Direct({ on }: { on: boolean }) {
 
 const YEARS_SHOWN = 6;
 
+/** 전고점은 최근 거래와 같은 회색이면 한 줄씩 비슷해 헷갈린다. 옅은 갈색으로 따로 읽히게 한다 (강조색은 아님) */
+const PEAK = 'text-[#A0703C]';
+/**
+ * 전고점의 기준. 신축은 입주 뒤 한동안 거래가 분양권·입주권으로 신고돼 아파트 매매 자료에 없다
+ * (올림픽파크포레온은 2026-04부터 잡힘). 그 거래는 넣지 않기로 해서 기준을 밝혀 둔다.
+ */
+const PEAK_NOTE = '전고점은 2016년 이후 아파트 매매 신고 기준이에요 (분양권·입주권 거래, 해제된 거래 제외)';
+
 function ymd(d: string): string {
   return `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
 }
@@ -480,10 +488,11 @@ export default function RecommendContent() {
             {/* 전고점은 오른쪽 가격 칸에 넣으면 칸이 넓어져 왼쪽 단지 정보가 한두 글자씩 접힌다. 카드 너비로 따로 둔다 */}
             {my && !my.priceMode && !noRentData && dealMode === 'buy' && my.peakPrice != null && (
               <div className="flex justify-between text-[11.5px] text-[#8A8A82] mt-[8px]">
-                <span>전고점 · {ym(my.peakDate)}{my.peakArea ? ` · ${my.peakArea.toFixed(2)}㎡` : ''}<Direct on={my.peakDirect} /></span>
+                <span><span className={PEAK} title={PEAK_NOTE}>전고점</span> · {ym(my.peakDate)}{my.peakArea ? ` · ${my.peakArea.toFixed(2)}㎡` : ''}<Direct on={my.peakDirect} /></span>
                 <span>
-                  <b className="text-[#3A3A36]">{won(my.peakPrice)}</b>
-                  {my.latestToPeak != null ? ` · 최근가 ${Math.round(my.latestToPeak * 100)}%` : ''}
+                  <b className={PEAK}>{won(my.peakPrice)}</b>
+                  {/* 비율은 마지막 중개 거래로 계산한다. 최근 거래가 직거래면 그 값과 다르므로 '중개가'라고 밝힌다 */}
+                  {my.latestToPeak != null ? ` · 최근${my.latestDirect ? ' 중개' : ''}가 ${Math.round(my.latestToPeak * 100)}%` : ''}
                 </span>
               </div>
             )}
@@ -508,7 +517,7 @@ export default function RecommendContent() {
                             {t.price != null ? <b className="text-[#191919]">{won(t.price)}</b> : '거래 없음'}
                             {t.latestContractDate ? ` · 최근 ${ym(t.latestContractDate)}` : ''}
                             {dealMode === 'buy' && t.latestContractDate && <Direct on={t.latestDirect} />}
-                            {dealMode === 'buy' && t.peakPrice != null ? ` · 전고점 ${won(t.peakPrice)}` : ''}
+                            {dealMode === 'buy' && t.peakPrice != null && <> · <span className={PEAK}>전고점 {won(t.peakPrice)}</span></>}
                             {dealMode === 'buy' && t.peakPrice != null && <Direct on={t.peakDirect} />}
                           </span>
                         </div>
@@ -517,7 +526,8 @@ export default function RecommendContent() {
                           둘째 자리까지, 날짜는 일까지. 타입이 여럿이면 어느 타입의 거래인지 옅게 붙인다 */}
                       {typesData.peakHistory.length > 0 && (
                         <div className="mt-[4px] pt-[6px] border-t border-[#F4F4F0] text-[11px] text-[#ADADA4]">
-                          <div className="mb-[3px]">최근 신고가</div>
+                          {/* 타입별이 아니라 평형(1평 그룹) 전체 흐름이다. 한 타입의 전고점이라도 그룹 최고가보다 낮으면 여기 없다 */}
+                          <div className="mb-[3px]">{my.sizeLabel} 전체 신고가</div>
                           {[...typesData.peakHistory].reverse().map(h => (
                             <div key={h.date} className="flex justify-between gap-[8px] leading-[1.7]">
                               <span>
@@ -549,6 +559,10 @@ export default function RecommendContent() {
                           </div>
                         );
                       })()}
+                      {/* 휴대폰에서는 마우스를 올려 보는 설명(title)이 안 보이므로 펼친 곳 끝에 한 줄로도 둔다 */}
+                      {dealMode === 'buy' && (
+                        <div className="mt-[2px] text-[10px] text-[#ADADA4]">{PEAK_NOTE}</div>
+                      )}
                     </div>
                   )
                 )}
@@ -739,9 +753,9 @@ export default function RecommendContent() {
                   </div>
                   {dealMode === 'buy' && r.peakPrice != null && (
                     <div className="flex items-center justify-between mb-[5px]">
-                      <span className="text-[11px] text-[#ADADA4]">전고점 · {ym(r.peakDate)}<Direct on={r.peakDirect} /></span>
+                      <span className="text-[11px] text-[#ADADA4]"><span className={PEAK} title={PEAK_NOTE}>전고점</span> · {ym(r.peakDate)}<Direct on={r.peakDirect} /></span>
                       <span className="text-[12px] font-bold text-[#ADADA4]">
-                        {won(r.peakPrice)}{r.latestToPeak != null ? ` (최근 ${Math.round(r.latestToPeak * 100)}%)` : ''}
+                        <span className={PEAK}>{won(r.peakPrice)}</span>{r.latestToPeak != null ? ` (최근${r.latestDirect ? ' 중개' : ''} ${Math.round(r.latestToPeak * 100)}%)` : ''}
                       </span>
                     </div>
                   )}

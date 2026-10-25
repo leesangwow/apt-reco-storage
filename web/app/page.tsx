@@ -363,6 +363,8 @@ function LandingContent() {
 
       <div className="mt-[32px] text-[12px] text-[#ADADA4] text-center">
         국토교통부 실거래가 기준 · 최근 6개월 평균
+        <br />
+        전고점은 아파트 매매 신고 기준 (분양권·입주권 제외)
       </div>
     </div>
   );
