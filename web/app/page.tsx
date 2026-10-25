@@ -65,8 +65,8 @@ function won(n: number): string {
   return t + '억';
 }
 
-// 평형 구간마다 한 개. label은 '34평' 또는 '32~35평'.
-interface AptVariant { aptId: number; pyeong: number; area: number; price: number;
+// 1평 그룹마다 한 개. aptId는 카드 식별자 'A0004993-34' (apt_key-평형), label은 '34평'.
+interface AptVariant { aptId: string; pyeong: number; area: number; price: number | null;
                        label: string; annualDeals: number; dealCount: number; }
 interface Complex {
   name: string; sido: string; gu: string; dong: string;
@@ -147,7 +147,7 @@ function LandingContent() {
   }, [q, fetchSearch]);
 
   function handleSelectComplex(c: Complex) {
-    if (c.variants.length === 1) {
+    if (c.variants.length === 1 && c.variants[0].price != null) {
       router.push(`/recommend?aptId=${c.variants[0].aptId}&deal=${dealMode}`);
       return;
     }
@@ -155,7 +155,7 @@ function LandingContent() {
     setNameStep('pyeong');
   }
 
-  function handleSelectPyeong(aptId: number) {
+  function handleSelectPyeong(aptId: string) {
     router.push(`/recommend?aptId=${aptId}&deal=${dealMode}`);
   }
 
@@ -239,7 +239,10 @@ function LandingContent() {
                             </div>
                           </div>
                           <div className="flex-none text-right">
-                            <div className="text-[13px] font-semibold text-[#9A9A92]">{won(Math.min(...c.variants.map(v => v.price)))} ~</div>
+                            <div className="text-[13px] font-semibold text-[#9A9A92]">{(() => {
+                              const prices = c.variants.map(v => v.price).filter((p): p is number => p != null);
+                              return prices.length ? `${won(Math.min(...prices))} ~` : '최근 거래 없음';
+                            })()}</div>
                             <div className="text-[11px] text-[#C0C0B8] mt-[1px]">평형 선택 ›</div>
                           </div>
                         </button>
@@ -265,14 +268,15 @@ function LandingContent() {
                 <div className="flex flex-col gap-[10px]">
                   {selectedComplex?.variants.map(v => (
                     <button key={v.aptId} onClick={() => handleSelectPyeong(v.aptId)}
-                      className="flex items-center justify-between border border-[#EDEDE7] bg-white rounded-[16px] px-[16px] py-[15px] cursor-pointer w-full hover:border-[#FFD400] hover:bg-[#FFFBE6] transition-colors">
+                      disabled={v.price == null}   // 최근 6개월 거래가 없으면 기준 가격이 없어 추천할 수 없다
+                      className="flex items-center justify-between border border-[#EDEDE7] bg-white rounded-[16px] px-[16px] py-[15px] cursor-pointer w-full hover:border-[#FFD400] hover:bg-[#FFFBE6] transition-colors disabled:cursor-default disabled:opacity-60 disabled:hover:border-[#EDEDE7] disabled:hover:bg-white">
                       <div className="text-left">
                         <div className="text-[16px] font-extrabold text-[#191919]">
                           {v.label}<span className="ml-[8px] text-[13px] font-medium text-[#9A9A92]">전용 {v.area}㎡</span>
                         </div>
                       </div>
                       <div className="flex items-center gap-[8px]">
-                        <span className="text-[17px] font-extrabold text-[#191919]">{won(v.price)}</span>
+                        <span className="text-[17px] font-extrabold text-[#191919]">{v.price != null ? won(v.price) : <span className="text-[13px] text-[#ADADA4]">최근 거래 없음</span>}</span>
                         <span className="text-[#C0C0B8] text-[16px]">›</span>
                       </div>
                     </button>

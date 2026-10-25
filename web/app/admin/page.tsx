@@ -1,6 +1,6 @@
 import AdminContent from './AdminContent';
 
-export const metadata = { title: '데이터 수집 현황' };
+export const metadata = { title: '데이터 동기화 현황' };
 
 export default function AdminPage() {
   return (

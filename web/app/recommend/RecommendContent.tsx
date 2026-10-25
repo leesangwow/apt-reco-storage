@@ -15,8 +15,9 @@ function won(n: number): string {
 const PAGE_SIZE = 3;   // 한 번에 펼쳐 보여줄 추천 개수
 const THUMB_COLORS = ['#F2B705', '#6AB7A8', '#E8855B', '#9C8AD6', '#7FA6E0'];
 
+// id는 카드 식별자 'A0004993-34' (apt_key-평형). 카드 하나 = 단지 + 1평 그룹.
 interface BaseApt {
-  id: number; name: string; sido: string; gu: string; dong: string;
+  id: string; aptKey: string; name: string; sido: string; gu: string; dong: string;
   address: string | null;   // 도로명주소 ('율하3로 100'). 지도 링크가 쓴다
   // pyeong은 통칭 평형(전용 84㎡ → 34평), sizeLabel은 그 평형 구간에 실제로 있는
   // 평형 범위("34평" 또는 "32~35평"). area는 전용면적 그대로다.
@@ -24,19 +25,24 @@ interface BaseApt {
   year: number | null; hh: number | null;
   dealCount: number; annualDeals: number; latestDate: string; freshness: Freshness;
   latestPrice: number; latestFloor: number | null; latestContractDate: string;
+  // v2: 전고점(2016~, 해제 제외)과 최근가 대비, 타입 수 (매매만)
+  typeCount: number | null; peakPrice: number | null; peakDate: string | null; peakArea: number | null;
+  latestToPeak: number | null; jeonseRatio: number | null;
   priceMode?: boolean;
 }
 type Freshness = 'fresh_high' | 'fresh_mid' | 'fresh_low' | 'scarce';
 
 interface RecItem {
-  id: number; name: string; sido: string; gu: string; dong: string;
+  id: string; aptKey: string; name: string; sido: string; gu: string; dong: string;
   address: string | null;   // 도로명주소 ('율하3로 100'). 지도 링크가 쓴다
   price: number; pyeong: number; area: number; areaExact: number; sizeTier: number; sizeLabel: string;
   year: number | null; hh: number | null;
   km: number | null; mins: string | null;
   dealCount: number; annualDeals: number; latestDate: string; freshness: Freshness;
   latestPrice: number; latestFloor: number | null; latestContractDate: string;
-  // 같은 단지에서 이 가격 band에 함께 걸린 다른 평형 (참고용, 평형 구간당 하나)
+  typeCount: number | null; peakPrice: number | null; peakDate: string | null; peakArea: number | null;
+  latestToPeak: number | null; jeonseRatio: number | null;
+  // 같은 단지에서 이 가격 band에 함께 걸린 다른 평형 (참고용)
   otherTiers?: RecItem[];
 }
 
@@ -93,11 +99,27 @@ function NaverLinks({ apt }: { apt: { name: string; sido: string; gu: string; do
 
 interface ApiResult { base: BaseApt; total: number; truncated?: boolean; items: RecItem[]; sameComplex?: RecItem[]; }
 
+// 펼쳐 보기 응답 (/api/types): 같은 1평 그룹 안의 실제 타입(전용면적)과 그룹의 최근 신고가
+interface TypeRow {
+  area: number; hh: number | null; areaSource: string | null; price: number | null; dealCount: number;
+  latestPrice: number | null; latestFloor: number | null; latestContractDate: string | null;
+  freshness: Freshness; annualDeals: number; peakPrice: number | null; peakDate: string | null;
+}
+interface TypesResult {
+  types: TypeRow[];
+  peakHistory: { date: string; price: number; area: number | null; prevPrice: number | null; daysToBreak: number | null }[];
+}
+
+/** '2026-02-19' → '26.02' */
+function ym(d: string | null | undefined): string {
+  return d ? `${d.slice(2, 4)}.${d.slice(5, 7)}` : '';
+}
+
 export default function RecommendContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const aptId = Number(searchParams.get('aptId') ?? '0');
+  const aptId = searchParams.get('aptId') ?? '';
   const priceMode = !aptId && !!searchParams.get('price');
   const priceParam = Number(searchParams.get('price') ?? '0');
   const sidoParam  = searchParams.get('sido') ?? '';
@@ -124,19 +146,22 @@ export default function RecommendContent() {
   const [noRentData, setNoRentData] = useState(false);
   const lastBaseRef = useRef<BaseApt | null>(null); // 마지막으로 성공한 기준 아파트 캐시
 
-  const [liked, setLiked] = useState<Record<number, boolean>>({});
+  const [liked, setLiked] = useState<Record<string, boolean>>({});
   // 카드별 "다른 평형" 칩을 전부 펼쳤는지
-  const [expandedTiers, setExpandedTiers] = useState<Record<number, boolean>>({});
+  const [expandedTiers, setExpandedTiers] = useState<Record<string, boolean>>({});
+  // 기준 카드의 타입별 펼쳐 보기 (/api/types). 어느 카드의 것인지 키로 들고 있어
+  // 기준 카드가 바뀌면 저절로 닫힌다 (effect로 지우지 않는다)
+  const [typesState, setTypesState] = useState<{ key: string; open: boolean; data: TypesResult | null }>({ key: '', open: false, data: null });
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{
     name: string; sido: string; gu: string; dong: string; year_built: number | null; hh: number | null;
-    // 평형 구간마다 한 개. 같은 34평이 전용면적 파편으로 여러 번 나오지 않는다.
-    variants: { aptId: number; pyeong: number; area: number; price: number;
+    // 1평 그룹마다 한 개 (aptId = 카드 식별자)
+    variants: { aptId: string; pyeong: number; area: number; price: number | null;
                 label: string; annualDeals: number; dealCount: number }[];
   }>>([]);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [selectedAptId, setSelectedAptId] = useState<number | null>(null);
+  const [selectedAptId, setSelectedAptId] = useState<string | null>(null);
   type SearchComplex = typeof searchResults[0];
   const [selectedComplex, setSelectedComplex] = useState<SearchComplex | null>(null);
 
@@ -157,7 +182,7 @@ export default function RecommendContent() {
       const params = new URLSearchParams({
         ...(priceMode
           ? { price: String(priceParam), sido: sidoParam, gu: guParam }
-          : { aptId: String(aptId) }),
+          : { aptId }),
         scope,
         // 정렬은 DB가 한다. 상위 100곳이 무엇이냐가 정렬 기준에 따라 달라지므로
         // 브라우저에서 뒤집을 수 없다 (준공순 오름차순과 내림차순은 다른 100곳이다).
@@ -185,6 +210,25 @@ export default function RecommendContent() {
   }, [aptId, priceMode, priceParam, sidoParam, guParam, scope, sort, sortDir, band, freshnessFilter, regionId, dealMode]);
 
   useEffect(() => { fetchRecommend(); }, [fetchRecommend]);
+
+  const typesKey = `${aptId}|${dealMode}`;
+  const typesOpen = typesState.key === typesKey && typesState.open;
+  const typesData = typesState.key === typesKey ? typesState.data : null;
+
+  async function toggleTypes() {
+    if (typesOpen) { setTypesState(t => ({ ...t, open: false })); return; }
+    setTypesState(t => (t.key === typesKey ? { ...t, open: true } : { key: typesKey, open: true, data: null }));
+    if (typesData || !aptId) return;
+    try {
+      const res = await fetch(`/api/types?id=${encodeURIComponent(aptId)}&deal=${dealMode}`);
+      if (res.ok) {
+        const data: TypesResult = await res.json();
+        setTypesState(t => (t.key === typesKey ? { ...t, data } : t));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
 
   // 시/도 목록 (최초 1회)
@@ -253,7 +297,7 @@ export default function RecommendContent() {
   }
 
   function handlePickComplex(c: typeof searchResults[0]) {
-    if (c.variants.length === 1) {
+    if (c.variants.length === 1 && c.variants[0].price != null) {
       router.push(`/recommend?aptId=${c.variants[0].aptId}`);
       setSearchOpen(false);
     } else {
@@ -262,7 +306,7 @@ export default function RecommendContent() {
     }
   }
 
-  function handlePickPyeong(aid: number) {
+  function handlePickPyeong(aid: string) {
     router.push(`/recommend?aptId=${aid}`);
     setSearchOpen(false); setSelectedComplex(null); setQ(''); setVisible(PAGE_SIZE); setScope('gu');
   }
@@ -380,8 +424,8 @@ export default function RecommendContent() {
                     <div className="text-[18px] font-extrabold text-[#191919] tracking-tight line-clamp-2 break-keep">{my.name}</div>
                     <button onClick={showToast} className="border-none cursor-pointer text-[12px] leading-none px-[5px] py-[2px] bg-[#F4F4F0] text-[#ADADA4] rounded-[5px] hover:bg-[#EAEAE4] transition-colors flex-none">›</button>
                   </div>
-                  <div className="flex items-center gap-[6px] mt-[3px]">
-                    <span className="text-[12.5px] text-[#8A8A82]">{areaLabel(my.sido, my.gu, my.dong)} · {my.sizeLabel} · {my.year ?? '-'}년</span>
+                  <div className="flex flex-wrap items-center gap-x-[6px] gap-y-[3px] mt-[3px]">
+                    <span className="text-[12.5px] text-[#8A8A82] break-keep">{areaLabel(my.sido, my.gu, my.dong)} · {my.sizeLabel} · {my.year ?? '-'}년</span>
                     {my.freshness && (() => {
                       const f = FRESHNESS_CONFIG[my.freshness];
                       const label = my.freshness === 'scarce' ? `${my.dealCount}건 · 6개월↓` : f.label;
@@ -407,6 +451,50 @@ export default function RecommendContent() {
                 </div>
               </div>
             ) : null}
+            {/* 전고점은 오른쪽 가격 칸에 넣으면 칸이 넓어져 왼쪽 단지 정보가 한두 글자씩 접힌다. 카드 너비로 따로 둔다 */}
+            {my && !my.priceMode && !noRentData && dealMode === 'buy' && my.peakPrice != null && (
+              <div className="flex justify-between text-[11.5px] text-[#8A8A82] mt-[8px]">
+                <span>전고점 · {ym(my.peakDate)}{my.peakArea ? ` · ${my.peakArea.toFixed(2)}㎡` : ''}</span>
+                <span>
+                  <b className="text-[#3A3A36]">{won(my.peakPrice)}</b>
+                  {my.latestToPeak != null ? ` · 최근가 ${Math.round(my.latestToPeak * 100)}%` : ''}
+                </span>
+              </div>
+            )}
+            {/* 펼쳐 보기: 같은 평형(1평 그룹) 안의 실제 타입. 같은 34평이라도 84.94·84.98처럼 여럿이다 */}
+            {my && !my.priceMode && !noRentData && (
+              <div className="mt-[10px] border-t border-[#F4F4F0] pt-[8px]">
+                <button onClick={toggleTypes}
+                  className="border-none bg-transparent p-0 text-[11.5px] font-bold text-[#80807A] cursor-pointer">
+                  {typesOpen ? '타입별 접기 ▴' : `타입별 보기${my.typeCount ? ` (${my.typeCount})` : ''} ▾`}
+                </button>
+                {typesOpen && (
+                  !typesData ? (
+                    <div className="h-[40px] mt-[8px] bg-[#F4F4F0] rounded-[10px] animate-pulse" />
+                  ) : (
+                    <div className="mt-[8px] flex flex-col gap-[6px]">
+                      {typesData.types.map(t => (
+                        <div key={t.area} className="flex items-center justify-between gap-[8px] text-[12px]">
+                          <span className="text-[#3A3A36] font-bold whitespace-nowrap">
+                            {t.area.toFixed(2)}㎡{t.hh ? <span className="text-[#ADADA4] font-normal"> · {t.hh.toLocaleString()}세대</span> : null}
+                          </span>
+                          <span className="text-right text-[#8A8A82] whitespace-nowrap">
+                            {t.price != null ? <b className="text-[#191919]">{won(t.price)}</b> : '거래 없음'}
+                            {t.latestContractDate ? ` · 최근 ${ym(t.latestContractDate)}` : ''}
+                            {dealMode === 'buy' && t.peakPrice != null ? ` · 전고점 ${won(t.peakPrice)}` : ''}
+                          </span>
+                        </div>
+                      ))}
+                      {typesData.peakHistory.length > 0 && (
+                        <div className="mt-[4px] text-[11px] text-[#ADADA4]">
+                          최근 신고가 {[...typesData.peakHistory].reverse().map(h => `${ym(h.date)} ${won(h.price)}`).join(' → ')}
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -589,6 +677,14 @@ export default function RecommendContent() {
                     </span>
                     <span className="text-[12px] font-bold text-[#ADADA4]">{won(r.latestPrice)}</span>
                   </div>
+                  {dealMode === 'buy' && r.peakPrice != null && (
+                    <div className="flex items-center justify-between mb-[5px]">
+                      <span className="text-[11px] text-[#ADADA4]">전고점 · {ym(r.peakDate)}</span>
+                      <span className="text-[12px] font-bold text-[#ADADA4]">
+                        {won(r.peakPrice)}{r.latestToPeak != null ? ` (최근 ${Math.round(r.latestToPeak * 100)}%)` : ''}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                   <span className="text-[11px] text-[#ADADA4]">
                     {r.sizeLabel}({r.area}㎡) · {r.year ?? '-'}년 · {r.hh ? r.hh.toLocaleString() + '세대' : '-'}
@@ -755,7 +851,8 @@ export default function RecommendContent() {
                   <div className="flex flex-col gap-[9px]">
                     {selectedComplex.variants.map(v => (
                       <button key={v.aptId} onClick={() => handlePickPyeong(v.aptId)}
-                        className="flex items-center justify-between border border-[#EDEDE7] bg-white rounded-[14px] px-[16px] py-[14px] cursor-pointer w-full hover:border-[#FFD400] hover:bg-[#FFFBE6] transition-colors">
+                        disabled={v.price == null}   // 최근 6개월 거래가 없으면 기준 가격이 없어 추천할 수 없다
+                        className="flex items-center justify-between border border-[#EDEDE7] bg-white rounded-[14px] px-[16px] py-[14px] cursor-pointer w-full hover:border-[#FFD400] hover:bg-[#FFFBE6] transition-colors disabled:cursor-default disabled:opacity-60 disabled:hover:border-[#EDEDE7] disabled:hover:bg-white">
                         <div className="text-left">
                           <div className="flex items-center gap-[6px]">
                             <span className="text-[15px] font-extrabold text-[#191919]">{v.label}</span>
@@ -763,7 +860,7 @@ export default function RecommendContent() {
                           </div>
                           <div className="text-[11.5px] text-[#9A9A92] mt-[2px]">전용 {v.area}㎡</div>
                         </div>
-                        <span className="text-[16px] font-extrabold text-[#191919]">{won(v.price)}</span>
+                        <span className="text-[16px] font-extrabold text-[#191919]">{v.price != null ? won(v.price) : <span className="text-[13px] text-[#ADADA4]">최근 거래 없음</span>}</span>
                       </button>
                     ))}
                   </div>

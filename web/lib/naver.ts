@@ -19,6 +19,8 @@ interface Place { name: string; sido: string; gu: string; dong: string; address:
 function roadAddress(p: Place): string | null {
   const a = p.address?.trim();
   if (!a || !/\d+(-\d+)?$/.test(a)) return null;
+  // v2 데이터의 주소(K-apt 도로명주소)는 '서울특별시 송파구 송파대로 345'처럼 시도·시군구가 이미 붙어 있다
+  if (a.startsWith(p.sido)) return a;
   return [p.sido, guName(p.sido, p.gu), a].filter(Boolean).join(' ');
 }
 
