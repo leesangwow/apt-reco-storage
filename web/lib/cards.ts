@@ -24,8 +24,10 @@ export function parseCardId(id: string | null): { aptKey: string; pyeong: number
 // 테이블마다 가격 열 이름만 다르다 (매매 avg_price / 전월세 avg_deposit, 억 원)
 const SPEC = {
   sale: { table: 'sale_cards', price: 'avg_price', latest: 'latest_price',
+          avgDeals: 'sale_avg_deals', dealPrice: 'price', dealExtra: ', direct',
           extra: 'type_count, rep_area, latest_direct, peak_price, peak_date, peak_area, peak_direct, prev_peak_price, days_to_break, record_count, latest_to_peak, jeonse_ratio' },
   rent: { table: 'rent_cards', price: 'avg_deposit', latest: 'latest_deposit',
+          avgDeals: 'rent_avg_deals', dealPrice: 'deposit', dealExtra: '',
           extra: 'rep_area, jeonse_ratio, monthly_new_count, monthly_avg_deposit, monthly_avg_rent, renewal_median_increase' },
 } as const;
 
@@ -164,6 +166,12 @@ export async function recommend(kind: DealKind, p: URLSearchParams) {
     ? supabase.from(s.table).select(cols).eq('apt_key', base.apt_key).neq('pyeong', base.pyeong).order('pyeong')
     : null;
 
+  // 기준 카드 평균가의 근거: 평균에 쓴 거래 (최대 3건, 최근순). 직거래·저층이 섞여 평균이 낮아진 이유를 보여준다
+  const avgDealsQuery = base
+    ? supabase.from(s.avgDeals).select(`seq, contract_date, ${s.dealPrice}, floor, area${s.dealExtra}`)
+        .eq('apt_key', base.apt_key).eq('pyeong', base.pyeong).order('seq')
+    : null;
+
   // 정렬을 DB에 맡겨 정확한 상위 N을 받는다 (조건에 맞는 곳이 500을 넘을 수 있다).
   const asc = dir === 'asc';
   const ORDER_COL: Record<string, string> = {
@@ -176,8 +184,10 @@ export async function recommend(kind: DealKind, p: URLSearchParams) {
         buildQuery().gt(s.price,  myPrice).order(s.price, { ascending: true  }).limit(FETCH_ROWS),
       ];
 
-  const [sameRes, ...listRes] = await Promise.all([
-    sameComplexQuery ?? Promise.resolve({ data: [] as Row[], error: null }),
+  const none = Promise.resolve({ data: [] as Row[], error: null });
+  const [sameRes, avgDealsRes, ...listRes] = await Promise.all([
+    sameComplexQuery ?? none,
+    avgDealsQuery ?? none,
     ...listQueries,
   ]);
   const listErr = listRes.find(r => r.error)?.error;
@@ -230,8 +240,14 @@ export async function recommend(kind: DealKind, p: URLSearchParams) {
         dealCount: 0, annualDeals: 0, latestDate: '', freshness: 'fresh_high' as const,
         latestPrice: 0, latestFloor: null, latestContractDate: '', latestDirect: false,
         typeCount: null, peakPrice: null, peakDate: null, peakArea: null, peakDirect: false, latestToPeak: null, jeonseRatio: null,
-        priceMode: true }
-    : { ...toItem(kind, base!), price: myPrice, priceMode: false };
+        avgDeals: [], priceMode: true }
+    : {
+        ...toItem(kind, base!), price: myPrice, priceMode: false,
+        avgDeals: ((avgDealsRes.data ?? []) as Row[]).map(d => ({
+          date: d.contract_date as string, price: Number(d[s.dealPrice]), floor: d.floor as number | null,
+          area: Number(d.area), direct: d.direct === true,
+        })),
+      };
 
   // 최근 6개월 거래가 없는 평형은 비교할 값이 없어 뺀다 (0억으로 보였다)
   const sameComplex = ((sameRes.data ?? []) as Row[]).filter(r => r[s.price] != null).map(r => toItem(kind, r));

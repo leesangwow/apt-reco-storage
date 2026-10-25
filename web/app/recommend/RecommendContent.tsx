@@ -29,6 +29,8 @@ interface BaseApt {
   typeCount: number | null; peakPrice: number | null; peakDate: string | null; peakArea: number | null;
   latestToPeak: number | null; jeonseRatio: number | null;
   latestDirect: boolean; peakDirect: boolean;   // 직거래 (빼지 않고 '직'으로만 표시)
+  // 평균가의 근거: 평균에 쓴 거래 (최대 3건, 최근순)
+  avgDeals?: { date: string; price: number; floor: number | null; area: number; direct: boolean }[];
   priceMode?: boolean;
 }
 type Freshness = 'fresh_high' | 'fresh_mid' | 'fresh_low' | 'scarce';
@@ -475,7 +477,9 @@ export default function RecommendContent() {
                 </div>
                 <div className="text-right flex-none">
                   <div className="text-[20px] font-extrabold text-[#191919]">{won(my.price)}</div>
-                  {my.latestContractDate && (
+                  {(my.avgDeals?.length ?? 0) > 0 ? (
+                    <div className="text-[11px] text-[#ADADA4] mt-[2px]">최근 {my.avgDeals!.length}건 평균</div>
+                  ) : my.latestContractDate && (
                     <div className="text-[11px] text-[#ADADA4] mt-[2px]">
                       최근 {my.latestContractDate.slice(0, 7).replace('-', '.')}
                       {my.latestFloor ? ` · ${my.latestFloor}층` : ''} {won(my.latestPrice)}
@@ -485,6 +489,26 @@ export default function RecommendContent() {
                 </div>
               </div>
             ) : null}
+            {/* 평균가의 근거. 평균은 6개월 안 마지막 3건이라 직거래·저층 한 건에 크게 흔들린다 (병점역아이파크캐슬 24평:
+                직거래 5.2억 + 8.59 + 8.2 → 7.33억). 어떤 거래로 낸 평균인지 카드 너비로 옅게 보여준다 */}
+            {my && !my.priceMode && !noRentData && (my.avgDeals?.length ?? 0) > 0 && (() => {
+              const deals = my.avgDeals!;
+              const manyTypes = new Set(deals.map(d => d.area)).size > 1;
+              return (
+                <div className="mt-[8px] text-[11px] text-[#ADADA4]">
+                  {deals.map((d, i) => (
+                    <div key={i} className="flex justify-between gap-[8px] leading-[1.7]">
+                      <span>
+                        {ymd(d.date)}{d.floor != null ? ` · ${d.floor}층` : ''}
+                        {manyTypes ? ` · ${d.area.toFixed(2)}㎡` : ''}
+                        {dealMode === 'buy' && <Direct on={d.direct} />}
+                      </span>
+                      <span className="text-[#80807A]">{eok2(d.price)}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
             {/* 전고점은 오른쪽 가격 칸에 넣으면 칸이 넓어져 왼쪽 단지 정보가 한두 글자씩 접힌다. 카드 너비로 따로 둔다 */}
             {my && !my.priceMode && !noRentData && dealMode === 'buy' && my.peakPrice != null && (
               <div className="flex justify-between text-[11.5px] text-[#8A8A82] mt-[8px]">
