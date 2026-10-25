@@ -70,6 +70,7 @@ interface AptVariant { aptId: string; pyeong: number; area: number; price: numbe
                        label: string; annualDeals: number; dealCount: number; }
 interface Complex {
   name: string; sido: string; gu: string; dong: string;
+  mergedNames: string | null;   // 한 단지로 합쳐진 실거래 이름들 (하나면 null)
   year_built: number | null; hh: number | null;
   variants: AptVariant[];
 }
@@ -237,6 +238,10 @@ function LandingContent() {
                             <div className="text-[12px] text-[#9A9A92] mt-[2px]">
                               {areaLabel(c.sido, c.gu, c.dong)} · {c.year_built ?? '-'}년 · {c.variants.map(v => v.label).join(' / ')}
                             </div>
+                            {/* 실거래 이름 여럿이 한 단지로 합쳐진 곳: 거래 수·평균이 합산이라는 걸 보이게 */}
+                            {c.mergedNames && (
+                              <div className="text-[11px] text-[#ADADA4] mt-[1px] break-keep">{c.mergedNames} 합산</div>
+                            )}
                           </div>
                           <div className="flex-none text-right">
                             <div className="text-[13px] font-semibold text-[#9A9A92]">{(() => {

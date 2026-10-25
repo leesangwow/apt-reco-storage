@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
   const tokens = q.split(/\s+/).filter(Boolean);
   let query = supabase
     .from('complexes')
-    .select('apt_key, name, sido, gu, dong, year_built, hh')
+    .select('apt_key, name, merged_names, sido, gu, dong, year_built, hh')
     .limit(100);
   for (const tok of tokens) {
     query = query.or(`search_text.ilike.%${tok}%,gu.ilike.%${tok}%,dong.ilike.%${tok}%,sido.ilike.%${tok}%`);
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   const result = complexes
     .filter(c => byKey.has(c.apt_key))
     .map(c => ({
-      name: c.name, sido: c.sido, gu: c.gu, dong: c.dong,
+      name: c.name, mergedNames: c.merged_names, sido: c.sido, gu: c.gu, dong: c.dong,
       year_built: c.year_built, hh: c.hh,
       variants: byKey.get(c.apt_key)!.map(v => ({
         aptId: cardId(v.apt_key, v.pyeong),

@@ -29,6 +29,8 @@ interface BaseApt {
   typeCount: number | null; peakPrice: number | null; peakDate: string | null; peakArea: number | null;
   latestToPeak: number | null; jeonseRatio: number | null;
   latestDirect: boolean; peakDirect: boolean;   // 직거래 (빼지 않고 '직'으로만 표시)
+  mergedNames?: string | null;   // 한 단지로 합쳐진 실거래 이름들 (벽적골두산 · 벽적골우성 · 벽적골한신)
+  flowSummary?: string | null;   // 흐름 요약 1~2문장 (매매. 로컬에서 규칙으로 만든 문장)
   // 평균가의 근거: 평균에 쓴 거래 (최대 3건, 최근순)
   avgDeals?: { date: string; price: number; floor: number | null; area: number; direct: boolean }[];
   priceMode?: boolean;
@@ -191,6 +193,7 @@ export default function RecommendContent() {
   const [q, setQ] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{
     name: string; sido: string; gu: string; dong: string; year_built: number | null; hh: number | null;
+    mergedNames: string | null;
     // 1평 그룹마다 한 개 (aptId = 카드 식별자)
     variants: { aptId: string; pyeong: number; area: number; price: number | null;
                 label: string; annualDeals: number; dealCount: number }[];
@@ -461,6 +464,10 @@ export default function RecommendContent() {
                   </div>
                   <div className="flex flex-wrap items-center gap-x-[6px] gap-y-[3px] mt-[3px]">
                     <span className="text-[12.5px] text-[#8A8A82] break-keep">{areaLabel(my.sido, my.gu, my.dong)} · {my.sizeLabel} · {my.year ?? '-'}년</span>
+                    {/* 실거래 이름 여럿이 한 단지로 합쳐진 곳: 거래 수·평균이 합산이라는 걸 보이게 */}
+                    {my.mergedNames && (
+                      <span className="w-full text-[11px] text-[#ADADA4] break-keep">{my.mergedNames} 합산</span>
+                    )}
                     {my.freshness && (() => {
                       const f = FRESHNESS_CONFIG[my.freshness];
                       const label = my.freshness === 'scarce' ? `${my.dealCount}건 · 6개월↓` : f.label;
@@ -489,6 +496,10 @@ export default function RecommendContent() {
                 </div>
               </div>
             ) : null}
+            {/* 흐름 요약: 숫자 대신 방향·전고점과의 거리·거래량을 말로. 숫자는 바로 아래 근거와 전고점 줄에 있다 */}
+            {my && !my.priceMode && dealMode === 'buy' && my.flowSummary && (
+              <div className="mt-[10px] text-[12px] leading-[1.55] text-[#6F6F68] break-keep">{my.flowSummary}</div>
+            )}
             {/* 평균가의 근거. 평균은 6개월 안 마지막 3건이라 직거래·저층 한 건에 크게 흔들린다 (병점역아이파크캐슬 24평:
                 직거래 5.2억 + 8.59 + 8.2 → 7.33억). 어떤 거래로 낸 평균인지 카드 너비로 옅게 보여준다 */}
             {my && !my.priceMode && !noRentData && (my.avgDeals?.length ?? 0) > 0 && (() => {
@@ -988,6 +999,8 @@ export default function RecommendContent() {
                             </span>
                           </div>
                           <div className="text-[11.5px] text-[#9A9A92] mt-[2px]">{areaLabel(c.sido, c.gu, c.dong)} · {c.variants.map(v => v.label).join('/')}</div>
+                          {/* 실거래 이름 여럿이 한 단지로 합쳐진 곳: 거래 수·평균이 합산이라는 걸 보이게 */}
+                          {c.mergedNames && <div className="text-[11px] text-[#ADADA4] mt-[1px] break-keep">{c.mergedNames} 합산</div>}
                         </div>
                         <span className="text-[12px] text-[#9A9A92] whitespace-nowrap">평형 선택 ›</span>
                       </button>

@@ -25,7 +25,7 @@ export function parseCardId(id: string | null): { aptKey: string; pyeong: number
 const SPEC = {
   sale: { table: 'sale_cards', price: 'avg_price', latest: 'latest_price',
           avgDeals: 'sale_avg_deals', dealPrice: 'price', dealExtra: ', direct',
-          extra: 'type_count, rep_area, latest_direct, peak_price, peak_date, peak_area, peak_direct, prev_peak_price, days_to_break, record_count, latest_to_peak, jeonse_ratio' },
+          extra: 'type_count, rep_area, latest_direct, peak_price, peak_date, peak_area, peak_direct, prev_peak_price, days_to_break, record_count, latest_to_peak, jeonse_ratio, flow_summary' },
   rent: { table: 'rent_cards', price: 'avg_deposit', latest: 'latest_deposit',
           avgDeals: 'rent_avg_deals', dealPrice: 'deposit', dealExtra: '',
           extra: 'rep_area, jeonse_ratio, monthly_new_count, monthly_avg_deposit, monthly_avg_rent, renewal_median_increase' },
@@ -36,7 +36,7 @@ const COMMON = 'apt_key, pyeong, name, sido, gu, dong, year_built, hh, deal_coun
 export function columns(kind: DealKind): string {
   const s = SPEC[kind];
   // 지도 링크에 쓰는 도로명주소는 단지 테이블에서 함께 받는다 (외래키 embed)
-  return `${COMMON}, ${s.price}, ${s.latest}, ${s.extra}, complexes(road_address)`;
+  return `${COMMON}, ${s.price}, ${s.latest}, ${s.extra}, complexes(road_address, merged_names)`;
 }
 
 // PostgREST 행. 열이 많고 매매·전월세가 달라 느슨하게 둔다 (예전 라우트와 같은 방식)
@@ -52,6 +52,8 @@ export function toItem(kind: DealKind, r: Row) {
     id: cardId(r.apt_key, r.pyeong), aptKey: r.apt_key as string,
     name: r.name, sido: r.sido, gu: r.gu, dong: r.dong,
     address: (r.complexes?.road_address as string | undefined) ?? null,
+    // 한 단지로 합쳐진 매매 실거래 이름들 (벽적골두산 · 벽적골우성 · 벽적골한신). 하나면 null
+    mergedNames: (r.complexes?.merged_names as string | undefined) ?? null,
     price: Number(r[s.price]),
     pyeong: r.pyeong,
     area: Math.round(area),
@@ -73,6 +75,7 @@ export function toItem(kind: DealKind, r: Row) {
     peakDirect: r.peak_direct === true,
     latestToPeak: r.latest_to_peak != null ? Number(r.latest_to_peak) : null,
     jeonseRatio: r.jeonse_ratio != null ? Number(r.jeonse_ratio) : null,
+    flowSummary: (r.flow_summary as string | undefined) ?? null,   // 흐름 요약 1~2문장 (매매)
   };
 }
 
@@ -235,12 +238,12 @@ export async function recommend(kind: DealKind, p: URLSearchParams) {
   }));
 
   const basePayload = priceMode
-    ? { id: '', aptKey: '', name: '', sido: sidoParam, gu: guParam, dong: '', address: null, price: myPrice,
+    ? { id: '', aptKey: '', name: '', sido: sidoParam, gu: guParam, dong: '', address: null, mergedNames: null, price: myPrice,
         pyeong: 0, area: 0, areaExact: 0, sizeTier: 0, sizeLabel: '', year: null, hh: null,
         dealCount: 0, annualDeals: 0, latestDate: '', freshness: 'fresh_high' as const,
         latestPrice: 0, latestFloor: null, latestContractDate: '', latestDirect: false,
         typeCount: null, peakPrice: null, peakDate: null, peakArea: null, peakDirect: false, latestToPeak: null, jeonseRatio: null,
-        avgDeals: [], priceMode: true }
+        flowSummary: null, avgDeals: [], priceMode: true }
     : {
         ...toItem(kind, base!), price: myPrice, priceMode: false,
         avgDeals: ((avgDealsRes.data ?? []) as Row[]).map(d => ({
