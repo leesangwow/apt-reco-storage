@@ -28,6 +28,7 @@ interface BaseApt {
   // v2: 전고점(2016~, 해제 제외)과 최근가 대비, 타입 수 (매매만)
   typeCount: number | null; peakPrice: number | null; peakDate: string | null; peakArea: number | null;
   latestToPeak: number | null; jeonseRatio: number | null;
+  latestDirect: boolean; peakDirect: boolean;   // 직거래 (빼지 않고 '직'으로만 표시)
   priceMode?: boolean;
 }
 type Freshness = 'fresh_high' | 'fresh_mid' | 'fresh_low' | 'scarce';
@@ -42,6 +43,7 @@ interface RecItem {
   latestPrice: number; latestFloor: number | null; latestContractDate: string;
   typeCount: number | null; peakPrice: number | null; peakDate: string | null; peakArea: number | null;
   latestToPeak: number | null; jeonseRatio: number | null;
+  latestDirect: boolean; peakDirect: boolean;   // 직거래 (빼지 않고 '직'으로만 표시)
   // 같은 단지에서 이 가격 band에 함께 걸린 다른 평형 (참고용)
   otherTiers?: RecItem[];
 }
@@ -72,9 +74,10 @@ function annualTone(n: number): { color: string; bg: string } {
 function AnnualBadge({ n }: { n: number }) {
   const t = annualTone(n);
   return (
+    // '연'이라 쓰면 올해(1월~) 거래 수로 읽힌다. 실제로는 기준일까지 최근 12개월이다
     <span className="text-[10px] font-bold px-[6px] py-[2px] rounded-[5px] whitespace-nowrap flex-none"
-      style={{ color: t.color, background: t.bg }}>
-      연 {n.toLocaleString()}건
+      style={{ color: t.color, background: t.bg }} title="기준일까지 최근 12개월 거래">
+      1년 {n.toLocaleString()}건
     </span>
   );
 }
@@ -104,15 +107,37 @@ interface TypeRow {
   area: number; hh: number | null; areaSource: string | null; price: number | null; dealCount: number;
   latestPrice: number | null; latestFloor: number | null; latestContractDate: string | null;
   freshness: Freshness; annualDeals: number; peakPrice: number | null; peakDate: string | null;
+  latestDirect: boolean; peakDirect: boolean;
 }
 interface TypesResult {
   types: TypeRow[];
-  peakHistory: { date: string; price: number; area: number | null; prevPrice: number | null; daysToBreak: number | null }[];
+  peakHistory: { date: string; price: number; area: number | null; direct: boolean; prevPrice: number | null; daysToBreak: number | null }[];
+  years: { year: number; deals: number; complexDeals: number }[];   // 매매만. 올해는 기준일까지
 }
 
 /** '2026-02-19' → '26.02' */
 function ym(d: string | null | undefined): string {
   return d ? `${d.slice(2, 4)}.${d.slice(5, 7)}` : '';
+}
+
+/**
+ * 직거래 표시. 직거래는 가족 간 거래처럼 시세와 크게 다른 값이 섞여(같은 분기 중개 중위가보다 20% 넘게 싼 거래 11%,
+ * 10% 넘게 비싼 거래 11%) 빼고 싶지만, 2022년 이후 거래의 8~16%라 빼기도 애매하다. 그래서 값은 그대로 두고
+ * 옆에 옅게 '직'만 붙인다. 거래유형은 2021-11 계약분부터 있어 그 전 거래에는 붙지 않는다.
+ */
+function Direct({ on }: { on: boolean }) {
+  return on ? <span title="직거래 (중개 없이 신고된 거래)"> · 직</span> : null;
+}
+
+const YEARS_SHOWN = 6;
+
+function ymd(d: string): string {
+  return `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}`;
+}
+
+/** 억 단위 소수 둘째 자리까지 (끝의 0은 뺀다: 5.60 → 5.6억) */
+function eok2(n: number): string {
+  return `${Number(n.toFixed(2))}억`;
 }
 
 export default function RecommendContent() {
@@ -446,6 +471,7 @@ export default function RecommendContent() {
                     <div className="text-[11px] text-[#ADADA4] mt-[2px]">
                       최근 {my.latestContractDate.slice(0, 7).replace('-', '.')}
                       {my.latestFloor ? ` · ${my.latestFloor}층` : ''} {won(my.latestPrice)}
+                      {dealMode === 'buy' && <Direct on={my.latestDirect} />}
                     </div>
                   )}
                 </div>
@@ -454,7 +480,7 @@ export default function RecommendContent() {
             {/* 전고점은 오른쪽 가격 칸에 넣으면 칸이 넓어져 왼쪽 단지 정보가 한두 글자씩 접힌다. 카드 너비로 따로 둔다 */}
             {my && !my.priceMode && !noRentData && dealMode === 'buy' && my.peakPrice != null && (
               <div className="flex justify-between text-[11.5px] text-[#8A8A82] mt-[8px]">
-                <span>전고점 · {ym(my.peakDate)}{my.peakArea ? ` · ${my.peakArea.toFixed(2)}㎡` : ''}</span>
+                <span>전고점 · {ym(my.peakDate)}{my.peakArea ? ` · ${my.peakArea.toFixed(2)}㎡` : ''}<Direct on={my.peakDirect} /></span>
                 <span>
                   <b className="text-[#3A3A36]">{won(my.peakPrice)}</b>
                   {my.latestToPeak != null ? ` · 최근가 ${Math.round(my.latestToPeak * 100)}%` : ''}
@@ -481,15 +507,48 @@ export default function RecommendContent() {
                           <span className="text-right text-[#8A8A82] whitespace-nowrap">
                             {t.price != null ? <b className="text-[#191919]">{won(t.price)}</b> : '거래 없음'}
                             {t.latestContractDate ? ` · 최근 ${ym(t.latestContractDate)}` : ''}
+                            {dealMode === 'buy' && t.latestContractDate && <Direct on={t.latestDirect} />}
                             {dealMode === 'buy' && t.peakPrice != null ? ` · 전고점 ${won(t.peakPrice)}` : ''}
+                            {dealMode === 'buy' && t.peakPrice != null && <Direct on={t.peakDirect} />}
                           </span>
                         </div>
                       ))}
+                      {/* 신고가 흐름: 오래된 것부터 한 줄씩. 소수 한 자리로 줄이면 같은 달 5.55·5.62억이 둘 다 5.6억으로 보여
+                          둘째 자리까지, 날짜는 일까지. 타입이 여럿이면 어느 타입의 거래인지 옅게 붙인다 */}
                       {typesData.peakHistory.length > 0 && (
-                        <div className="mt-[4px] text-[11px] text-[#ADADA4]">
-                          최근 신고가 {[...typesData.peakHistory].reverse().map(h => `${ym(h.date)} ${won(h.price)}`).join(' → ')}
+                        <div className="mt-[4px] pt-[6px] border-t border-[#F4F4F0] text-[11px] text-[#ADADA4]">
+                          <div className="mb-[3px]">최근 신고가</div>
+                          {[...typesData.peakHistory].reverse().map(h => (
+                            <div key={h.date} className="flex justify-between gap-[8px] leading-[1.7]">
+                              <span>
+                                {ymd(h.date)}
+                                {typesData.types.length > 1 && h.area != null ? ` · ${h.area.toFixed(2)}㎡` : ''}
+                                <Direct on={h.direct} />
+                              </span>
+                              <span className="text-[#80807A]">{eok2(h.price)}</span>
+                            </div>
+                          ))}
                         </div>
                       )}
+                      {/* 연도별 매매 거래 수: 최근 몇 해만, 같은 옅은 글씨로. 올해는 기준일까지라 덜 찬 값이다 */}
+                      {dealMode === 'buy' && typesData.years.length > 0 && (() => {
+                        const ys = typesData.years.slice(-YEARS_SHOWN);
+                        const cols = { gridTemplateColumns: `auto repeat(${ys.length}, minmax(0, 1fr))` };
+                        return (
+                          <div className="mt-[4px] pt-[6px] border-t border-[#F4F4F0] text-[11px] text-[#ADADA4]">
+                            <div className="mb-[3px]">연도별 거래</div>
+                            <div className="grid gap-x-[6px] leading-[1.7] text-right" style={cols}>
+                              <span className="text-left" />
+                              {ys.map(y => <span key={y.year}>{String(y.year).slice(2)}년</span>)}
+                              <span className="text-left">{my.sizeLabel}</span>
+                              {ys.map(y => <span key={y.year} className="text-[#80807A]">{y.deals}</span>)}
+                              <span className="text-left">단지</span>
+                              {ys.map(y => <span key={y.year}>{y.complexDeals}</span>)}
+                            </div>
+                            <div className="mt-[2px] text-[10px]">올해는 기준일까지 · 해제 제외, 직거래 포함</div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )
                 )}
@@ -674,12 +733,13 @@ export default function RecommendContent() {
                       {dealMode === 'rent' ? '최근 전세' : '최근 거래'}
                       {r.latestFloor ? ` · ${r.latestFloor}층` : ''}
                       {' · '}{r.latestContractDate?.slice(0, 7).replace('-', '.')}
+                      {dealMode === 'buy' && <Direct on={r.latestDirect} />}
                     </span>
                     <span className="text-[12px] font-bold text-[#ADADA4]">{won(r.latestPrice)}</span>
                   </div>
                   {dealMode === 'buy' && r.peakPrice != null && (
                     <div className="flex items-center justify-between mb-[5px]">
-                      <span className="text-[11px] text-[#ADADA4]">전고점 · {ym(r.peakDate)}</span>
+                      <span className="text-[11px] text-[#ADADA4]">전고점 · {ym(r.peakDate)}<Direct on={r.peakDirect} /></span>
                       <span className="text-[12px] font-bold text-[#ADADA4]">
                         {won(r.peakPrice)}{r.latestToPeak != null ? ` (최근 ${Math.round(r.latestToPeak * 100)}%)` : ''}
                       </span>

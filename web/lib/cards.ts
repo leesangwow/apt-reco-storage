@@ -24,7 +24,7 @@ export function parseCardId(id: string | null): { aptKey: string; pyeong: number
 // 테이블마다 가격 열 이름만 다르다 (매매 avg_price / 전월세 avg_deposit, 억 원)
 const SPEC = {
   sale: { table: 'sale_cards', price: 'avg_price', latest: 'latest_price',
-          extra: 'type_count, rep_area, peak_price, peak_date, peak_area, prev_peak_price, days_to_break, record_count, latest_to_peak, jeonse_ratio' },
+          extra: 'type_count, rep_area, latest_direct, peak_price, peak_date, peak_area, peak_direct, prev_peak_price, days_to_break, record_count, latest_to_peak, jeonse_ratio' },
   rent: { table: 'rent_cards', price: 'avg_deposit', latest: 'latest_deposit',
           extra: 'rep_area, jeonse_ratio, monthly_new_count, monthly_avg_deposit, monthly_avg_rent, renewal_median_increase' },
 } as const;
@@ -62,11 +62,13 @@ export function toItem(kind: DealKind, r: Row) {
     latestPrice: Number(r[s.latest]),
     latestFloor: r.latest_floor,
     latestContractDate: r.latest_contract_date,
-    // v2에서 생긴 값 (매매)
+    // v2에서 생긴 값 (매매). 직거래는 빼지 않고 화면에 '직'으로만 표시한다 (거래유형은 2021-11 계약분부터)
+    latestDirect: r.latest_direct === true,
     typeCount: r.type_count ?? null,
     peakPrice: r.peak_price != null ? Number(r.peak_price) : null,
     peakDate: r.peak_date ?? null,
     peakArea: r.peak_area != null ? Number(r.peak_area) : null,
+    peakDirect: r.peak_direct === true,
     latestToPeak: r.latest_to_peak != null ? Number(r.latest_to_peak) : null,
     jeonseRatio: r.jeonse_ratio != null ? Number(r.jeonse_ratio) : null,
   };
@@ -226,8 +228,8 @@ export async function recommend(kind: DealKind, p: URLSearchParams) {
     ? { id: '', aptKey: '', name: '', sido: sidoParam, gu: guParam, dong: '', address: null, price: myPrice,
         pyeong: 0, area: 0, areaExact: 0, sizeTier: 0, sizeLabel: '', year: null, hh: null,
         dealCount: 0, annualDeals: 0, latestDate: '', freshness: 'fresh_high' as const,
-        latestPrice: 0, latestFloor: null, latestContractDate: '',
-        typeCount: null, peakPrice: null, peakDate: null, peakArea: null, latestToPeak: null, jeonseRatio: null,
+        latestPrice: 0, latestFloor: null, latestContractDate: '', latestDirect: false,
+        typeCount: null, peakPrice: null, peakDate: null, peakArea: null, peakDirect: false, latestToPeak: null, jeonseRatio: null,
         priceMode: true }
     : { ...toItem(kind, base!), price: myPrice, priceMode: false };
 

@@ -34,7 +34,7 @@ function LoginForm() {
   return (
     <form onSubmit={submit} className="w-full max-w-[320px]">
       <h1 className="text-[18px] font-medium mb-1">관리자 로그인</h1>
-      <p className="text-[13px] text-[#8A8A82] mb-6">데이터 수집 현황을 보려면 로그인하세요.</p>
+      <p className="text-[13px] text-[#8A8A82] mb-6">데이터 동기화 현황을 보려면 로그인하세요.</p>
 
       <input
         type="password"
