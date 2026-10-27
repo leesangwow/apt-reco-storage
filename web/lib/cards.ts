@@ -36,7 +36,7 @@ const COMMON = 'apt_key, pyeong, name, sido, gu, dong, year_built, hh, deal_coun
 export function columns(kind: DealKind): string {
   const s = SPEC[kind];
   // 지도 링크에 쓰는 도로명주소는 단지 테이블에서 함께 받는다 (외래키 embed)
-  return `${COMMON}, ${s.price}, ${s.latest}, ${s.extra}, complexes(road_address, merged_names)`;
+  return `${COMMON}, ${s.price}, ${s.latest}, ${s.extra}, complexes(road_address, merged_names, naver_no)`;
 }
 
 // PostgREST 행. 열이 많고 매매·전월세가 달라 느슨하게 둔다 (예전 라우트와 같은 방식)
@@ -54,6 +54,7 @@ export function toItem(kind: DealKind, r: Row) {
     address: (r.complexes?.road_address as string | undefined) ?? null,
     // 한 단지로 합쳐진 매매 실거래 이름들 (벽적골두산 · 벽적골우성 · 벽적골한신). 하나면 null
     mergedNames: (r.complexes?.merged_names as string | undefined) ?? null,
+    naverNo: r.complexes?.naver_no != null ? Number(r.complexes.naver_no) : null,   // 네이버 부동산 단지번호
     price: Number(r[s.price]),
     pyeong: r.pyeong,
     area: Math.round(area),
@@ -238,7 +239,7 @@ export async function recommend(kind: DealKind, p: URLSearchParams) {
   }));
 
   const basePayload = priceMode
-    ? { id: '', aptKey: '', name: '', sido: sidoParam, gu: guParam, dong: '', address: null, mergedNames: null, price: myPrice,
+    ? { id: '', aptKey: '', name: '', sido: sidoParam, gu: guParam, dong: '', address: null, mergedNames: null, naverNo: null, price: myPrice,
         pyeong: 0, area: 0, areaExact: 0, sizeTier: 0, sizeLabel: '', year: null, hh: null,
         dealCount: 0, annualDeals: 0, latestDate: '', freshness: 'fresh_high' as const,
         latestPrice: 0, latestFloor: null, latestContractDate: '', latestDirect: false,

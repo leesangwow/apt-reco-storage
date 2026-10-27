@@ -3,17 +3,16 @@ import { areaLabel, guName } from './regions';
 /**
  * 네이버지도·네이버 부동산으로 가는 바깥 링크.
  *
- * 네이버 쪽 단지 식별자(좌표, 부동산 단지번호)를 아직 갖고 있지 않아 둘 다 검색 URL이다.
+ * 부동산은 네이버 단지번호(complexes.naver_no)가 있으면 단지 페이지로 바로 간다. 번호는 로컬 기준정보 처리에서
+ * 법정동 코드 + 이름으로 맞췄고(웹 단지의 약 90%), 못 찾았거나 네이버에서 여러 단지로 나뉘는 단지는 비어 있어
+ * 지금처럼 검색으로 간다. 지도는 좌표가 없어 검색 URL이다.
  *
  * 지도는 도로명주소로 검색한다. 단지명으로 찾으면 이름이 비슷한 이웃 단지가 먼저
  * 걸리는 일이 있었다 ('동래구 사직동 사직쌍용예가'). 주소는 건물 하나로 떨어져서
  * 그런 혼동이 없다. 국토부 자료의 도로명은 시군구가 빠진 '율하3로 100' 꼴이라
  * 시도·시군구를 앞에 붙인다 ('중구 ○○로 1'은 여러 도시에 있다).
- *
- * 부동산 단지번호(complexNo)를 매핑하게 되면 naverLandUrl만
- * https://new.land.naver.com/complexes/{complexNo} 로 바꾸면 된다.
  */
-interface Place { name: string; sido: string; gu: string; dong: string; address: string | null; }
+interface Place { name: string; sido: string; gu: string; dong: string; address: string | null; naverNo?: number | null; }
 
 /** 건물번호까지 있는 도로명만 쓴다. 비었거나 '-'·도로 이름만 있으면 위치가 안 정해진다. */
 function roadAddress(p: Place): string | null {
@@ -39,6 +38,8 @@ export function naverMapUrl(p: Place): string {
  * (사용자가 직접 비교해 확인). 동이 비면 단지명만 쓴다.
  */
 export function naverLandUrl(p: Place): string {
+  // 단지 상세 (fin.land). 예전 new.land·m.land의 단지번호와 같은 번호다
+  if (p.naverNo) return `https://fin.land.naver.com/complexes/${p.naverNo}`;
   const q = [p.dong, p.name].filter(Boolean).join(' ');
   return `https://m.land.naver.com/search/result/${encodeURIComponent(q)}`;
 }
