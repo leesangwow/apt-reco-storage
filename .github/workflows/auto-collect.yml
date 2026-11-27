@@ -1,7 +1,10 @@
 name: 실거래가 CSV 자동 수집
 
 on:
-  schedule:
+  # 2026-11-28 v2 데이터 교체로 정기 실행을 멈춘다. 이 워크플로가 쓰던 테이블(transactions·rent_transactions·
+  # ingestion_runs)은 삭제됐고, 수집·계산·업로드는 로컬(local_data_preprocess)에서 한다.
+  # 아래는 예전 설정 기록:
+  # schedule:
     # 월·수·금 오전 10시(KST) 실행.
     # cron은 UTC 기준이라 10:00 KST = 01:00 UTC 같은 날 (요일도 그대로).
     #
@@ -17,7 +20,7 @@ on:
     #
     # GitHub 스케줄은 부하에 따라 1시간 넘게 밀린다(새벽 실행도 77분 지연됐다).
     # 오전 10시면 밀려도 낮시간 안에 들어온다.
-    - cron: '0 1 * * 1,3,5'
+    # - cron: '0 1 * * 1,3,5'
   # Actions 탭에서 수동 실행 가능
   workflow_dispatch:
     inputs:
