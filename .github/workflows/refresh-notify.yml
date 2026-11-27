@@ -1,0 +1,53 @@
+name: 로컬 갱신 알림
+
+# 정기 갱신은 이제 로컬 PC(local_data_preprocess/scripts/refresh.py, 작업 스케줄러 월·수·금 10시)에서 돈다.
+# 갱신이 끝나면 그 PC가 이 워크플로를 실행시키고(workflow_dispatch), 여기서 Actions 봇이
+# 'collect-notify' 이슈에 댓글을 단다 — 예전 auto-collect.yml의 성공 알림과 같은 이슈·같은 방식.
+# 봇이 다는 댓글이라 저장소 주인에게 메일로 간다 (본인 토큰으로 직접 달면 본인 활동이라 알림이 안 온다).
+# 로컬 토큰은 이 저장소의 Actions 쓰기 권한만 가진다. 이 워크플로가 하는 일은 댓글 하나뿐이다.
+
+on:
+  workflow_dispatch:
+    inputs:
+      status:
+        description: '결과'
+        required: true
+        type: choice
+        options: [ok, warn, fail]
+      message:
+        description: '알림 본문 (마크다운)'
+        required: true
+        type: string
+
+permissions:
+  issues: write
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 이슈 댓글
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          STATUS: ${{ inputs.status }}
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          case "$STATUS" in
+            ok)   HEAD='✅ **로컬 갱신 성공**' ;;
+            warn) HEAD='⚠️ **로컬 갱신 — 확인할 것 있음**' ;;
+            *)    HEAD='❌ **로컬 갱신 실패** — Supabase에는 반영하지 않았습니다' ;;
+          esac
+
+          ISSUE="$(gh issue list --label collect-notify --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -z "$ISSUE" ]; then
+            gh label create collect-notify --color 0E8A16 --description '수집 결과 알림' 2>/dev/null || true
+            URL="$(gh issue create --label collect-notify --title '실거래가 수집 알림' \
+              --body "@$OWNER 실거래가 갱신 결과가 이 이슈에 댓글로 달립니다. 알림을 끄려면 이슈를 닫거나 구독을 해제하세요.")"
+            ISSUE="${URL##*/}"
+          fi
+
+          printf '%s · %s KST\n\n%s\n' "$HEAD" "$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')" "$MESSAGE" > body.md
+          gh issue comment "$ISSUE" --body-file body.md
