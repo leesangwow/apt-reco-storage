@@ -1,0 +1,57 @@
+name: 로컬 갱신 끊김 점검
+
+# 로컬 PC의 정기 갱신(월·수·금 10시)은 끝날 때마다 refresh-notify.yml을 실행시킨다 (성공이든 실패든).
+# PC가 꺼져 있거나 작업 스케줄러가 멈추면 그 알림 자체가 안 오므로, 여기서 매일 한 번
+# "마지막 알림이 언제였나"만 본다. 76시간(금→월 72시간 + 여유)이 넘게 없으면 같은 이슈에 댓글을 단다.
+# 같은 끊김에 매일 댓글을 달지 않게, 넘은 첫날과 그 뒤 7일마다만 단다.
+# 공개 레포의 예약 워크플로는 커밋이 60일 없으면 GitHub이 끄는데, 로컬 갱신이 매번 다시 켠다 (refresh.py github_checks).
+# Supabase 키는 쓰지 않는다. 이 레포 Actions 기록만 읽는다.
+
+on:
+  schedule:
+    - cron: '0 4 * * *'   # 매일 13:00 KST (월요일 갱신이 끝나고 재시도까지 지난 뒤)
+  workflow_dispatch:
+    inputs:
+      limit_hours:
+        description: '이 시간보다 오래 알림이 없으면 댓글 (시험: 0)'
+        default: '76'
+
+permissions:
+  actions: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 마지막 갱신 알림 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          LIMIT_HOURS: ${{ inputs.limit_hours || '76' }}
+        run: |
+          LAST="$(gh api "repos/$GH_REPO/actions/workflows/refresh-notify.yml/runs?per_page=1" --jq '.workflow_runs[0].created_at // empty')"
+          if [ -z "$LAST" ]; then echo "갱신 알림 기록이 없음"; exit 0; fi
+          HOURS=$(( ( $(date -u +%s) - $(date -u -d "$LAST" +%s) ) / 3600 ))
+          echo "마지막 갱신 알림: $LAST ($HOURS시간 전)"
+          if [ "$HOURS" -lt "$LIMIT_HOURS" ]; then exit 0; fi
+          if [ $(( (HOURS - LIMIT_HOURS) % 168 )) -ge 24 ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "이미 알렸음 (7일마다 다시 알림)"; exit 0
+          fi
+
+          ISSUE="$(gh issue list --label collect-notify --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -z "$ISSUE" ]; then
+            gh label create collect-notify --color 0E8A16 --description '수집 결과 알림' 2>/dev/null || true
+            URL="$(gh issue create --label collect-notify --title '실거래가 수집 알림' \
+              --body "@$OWNER 실거래가 갱신 결과가 이 이슈에 댓글로 달립니다. 알림을 끄려면 이슈를 닫거나 구독을 해제하세요.")"
+            ISSUE="${URL##*/}"
+          fi
+          KST_LAST="$(TZ=Asia/Seoul date -d "$LAST" '+%Y-%m-%d %H:%M')"
+          printf '%s\n\n%s\n%s\n%s\n' \
+            "🔕 **로컬 갱신이 끊겼습니다** · $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') KST" \
+            "- 마지막 갱신 알림: $KST_LAST KST ($((HOURS / 24))일 $((HOURS % 24))시간 전). 사이트 자료가 그때에 멈춰 있습니다" \
+            "- 확인할 것: PC가 켜져 있는지 → 작업 스케줄러의 'apt-reco refresh' 마지막 실행 결과 → local_data_preprocess/logs/refresh_last.json" \
+            "- 손으로 돌리기: local_data_preprocess에서 run_refresh.bat --apply" > body.md
+          gh issue comment "$ISSUE" --body-file body.md
